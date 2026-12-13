@@ -43,60 +43,72 @@ keyboardTabs(experimentTabs, tab => {
  $('#experiment-labels').hidden = !data.labels; if (data.labels) $('#experiment-labels').replaceChildren(...data.labels.map(label => { const span = document.createElement('span'); span.textContent = label; return span; }));
 });
 
-// This renderer visualizes proposed interface inputs only. It does not call a robot,
-// reproduce a learned policy, or report synthetic performance as an experiment.
-const canvas = $('#scene'); const ctx = canvas.getContext('2d');
-const fields = { x: $('#target-x'), y: $('#target-y'), yaw: $('#target-heading'), h: $('#target-height') };
-const state = { mode: 'pelvis', robot: {x: -0.9, y: -0.7, yaw: 0, h: .78}, target: { x: 1.5, y: .5, yaw: 45, h: .78 }, animation: null, width: 0, height: 0, scale: 1, trail: [], hover: null };
-const blue = '#48709b', green = '#3e7465';
-function project(x,y,z=0) { return { x: state.width*.51 + (x-y)*state.scale*.78, y: state.height*.55 + (x+y)*state.scale*.36-z*state.scale }; }
-function unproject(x,y) { const a = (x-state.width*.51)/(state.scale*.78), b = (y-state.height*.55)/(state.scale*.36); return {x:(a+b)/2,y:(b-a)/2}; }
-function resize() { const rect = canvas.getBoundingClientRect(); state.width = rect.width; state.height = rect.height; state.scale = Math.min(rect.width/7.8,rect.height/4.6); const dpr = Math.min(devicePixelRatio||1,2); canvas.width = rect.width*dpr; canvas.height = rect.height*dpr; ctx.setTransform(dpr,0,0,dpr,0,0); draw(); }
-new ResizeObserver(resize).observe(canvas);
-function segment(a,b,color,width=1,dash=[]) { ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.strokeStyle=color;ctx.lineWidth=width;ctx.setLineDash(dash);ctx.lineCap='round';ctx.stroke();ctx.setLineDash([]); }
-function ring(x,y,z,r,color,width=1,dashed=false) { const points=Array.from({length:65},(_,i)=>project(x+Math.cos(i/64*Math.PI*2)*r,y+Math.sin(i/64*Math.PI*2)*r,z));ctx.beginPath();points.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));ctx.strokeStyle=color;ctx.lineWidth=width;ctx.setLineDash(dashed?[4,5]:[]);ctx.stroke();ctx.setLineDash([]); }
-function dot(p,r,color) {ctx.beginPath();ctx.arc(p.x,p.y,r,0,Math.PI*2);ctx.fillStyle=color;ctx.fill();}
-function textAt(text,p,color='#737d70',size=11,align='left') {ctx.fillStyle=color;ctx.font=`${size}px "Helvetica Neue",Arial,sans-serif`;ctx.textAlign=align;ctx.fillText(text,p.x,p.y);ctx.textAlign='left';}
-function local(p,x,y,z) { const a=p.yaw*Math.PI/180; return [p.x+x*Math.cos(a)-y*Math.sin(a),p.y+x*Math.sin(a)+y*Math.cos(a),z]; }
-function body(p,ghost=false,stride=0) {
- const L=(x,y,z)=>project(...local(p,x,y,z)); const s=state.scale; const joints=[];
- // A deliberately stylized body is used for the interface preview.
- const jointsColor = ghost ? '#48709b99' : '#35403a'; const legColor=ghost?'#48709b88':'#6b8291'; const armColor=ghost?'#3e746599':'#5a8779';
- const hipL=L(0,.115,p.h),hipR=L(0,-.115,p.h); const shoulderL=L(0,.19,p.h+.35),shoulderR=L(0,-.19,p.h+.35);
- function limb(a,b,c,color,width){segment(a,b,jointsColor,width+2);segment(a,b,color,width);segment(b,c,jointsColor,width+2);segment(b,c,color,width);dot(b,width*.43,jointsColor);}
- [-1,1].forEach(side=>{const step=stride*side;const hip=side>0?hipL:hipR;const knee=L(step*.12,.12*side,p.h*.49);const ankle=L(step*.22,.13*side,Math.max(0,step)*.055+.07);limb(hip,knee,ankle,legColor,s*.086);segment(ankle,L(step*.22+.12,.13*side,.045),ghost?'#48709b88':'#283b43',s*.11);});
- // Torso is a shaded projected quadrilateral.
- const torso=[L(-.015,.15,p.h+.03),L(-.015,.21,p.h+.37),L(-.015,-.21,p.h+.37),L(-.015,-.15,p.h+.03)];ctx.beginPath();torso.forEach((v,i)=>i?ctx.lineTo(v.x,v.y):ctx.moveTo(v.x,v.y));ctx.closePath();const gradient=ctx.createLinearGradient(hipL.x,hipL.y,shoulderR.x,shoulderR.y);gradient.addColorStop(0,ghost?'#48709b14':'#a3ada3');gradient.addColorStop(1,ghost?'#48709b25':'#edf0e4');ctx.fillStyle=gradient;ctx.fill();ctx.strokeStyle=ghost?'#48709b88':'#6e7a6d';ctx.lineWidth=1;ctx.stroke();segment(hipL,hipR,jointsColor,s*.15);
- [-1,1].forEach(side=>{const shoulder=side>0?shoulderL:shoulderR; let hand; if(state.mode==='wrists'){const sideName=side>0?'left':'right'; hand=L(Number($(`#${sideName}-x`).value)||0,Number($(`#${sideName}-y`).value)||0,p.h+(Number($(`#${sideName}-z`).value)||0));}else hand=L(-stride*side*.13,.24*side,p.h-.08);const elbow={x:(shoulder.x+hand.x)/2-6,y:(shoulder.y+hand.y)/2+7};limb(shoulder,elbow,hand,armColor,s*.063);dot(hand,s*.048,ghost?green:'#354d42');if(ghost&&state.mode==='wrists'){ctx.beginPath();ctx.arc(hand.x,hand.y,8,0,Math.PI*2);ctx.strokeStyle=green;ctx.lineWidth=1.4;ctx.stroke();}});
- segment(L(0,0,p.h+.35),L(0,0,p.h+.45),jointsColor,s*.075);const head=L(.01,0,p.h+.52);ctx.beginPath();ctx.ellipse(head.x,head.y,s*.095,s*.115,-.12,0,Math.PI*2);ctx.fillStyle=ghost?'#48709b33':'#c4ccc0';ctx.fill();ctx.strokeStyle=ghost?'#48709baa':'#69766b';ctx.lineWidth=1.2;ctx.stroke();segment(L(.07,.075,p.h+.54),L(.07,-.075,p.h+.54),ghost?'#48709b99':'#293c36',s*.055);
+// Live policy client. Robot images and measured poses come only from the server.
+const canvas=$('#scene'),ctx=canvas.getContext('2d');
+const fields={x:$('#target-x'),y:$('#target-y'),yaw:$('#target-heading'),h:$('#target-height')};
+const endpoint='wss://swim-brush-tent-beaver.trycloudflare.com/ws';
+const status=$('#scene-status'),button=$('.preview-button span'),badge=$('.preview-label');
+let socket=null,mode='pelvis',lastImage=null,frameRect=null,ready=false,pending=null,lastFrame=0,decoding=false;
+let terminalMessage='',lastState=null,commandId=0;
+function drawFrame(){
+ const box=canvas.getBoundingClientRect(),dpr=Math.min(devicePixelRatio||1,2);
+ canvas.width=Math.round(box.width*dpr);canvas.height=Math.round(box.height*dpr);ctx.setTransform(dpr,0,0,dpr,0,0);
+ ctx.fillStyle='#e1e4d8';ctx.fillRect(0,0,box.width,box.height);
+ if(lastImage){const scale=Math.min(box.width/960,box.height/640);frameRect={x:(box.width-960*scale)/2,y:(box.height-640*scale)/2,w:960*scale,h:640*scale};ctx.drawImage(lastImage,frameRect.x,frameRect.y,frameRect.w,frameRect.h);}
+ else{ctx.textAlign='center';ctx.fillStyle='#35483c';ctx.font='24px Georgia,serif';ctx.fillText('A real policy. Your next destination.',box.width/2,box.height/2-15);ctx.font='13px Arial,sans-serif';ctx.fillStyle='#697365';ctx.fillText('Set a target, then start a live simulation.',box.width/2,box.height/2+17);ctx.textAlign='left';}
 }
-function draw() {
- if (!state.width) return;ctx.clearRect(0,0,state.width,state.height);const w=state.width,h=state.height;
- const bg=ctx.createLinearGradient(0,0,w,h);bg.addColorStop(0,'#f0f0e7');bg.addColorStop(1,'#e1e6db');ctx.fillStyle=bg;ctx.fillRect(0,0,w,h);
- for(let n=-3;n<=3;n+=.5){segment(project(n,-3),project(n,3),n===0?'#c1cabc':'#d3dacd',n===0?1.25:.7);segment(project(-3,n),project(3,n),n===0?'#c1cabc':'#d3dacd',n===0?1.25:.7);}
- const origin=project(0,0);dot(origin,2.2,'#7f8d7b');textAt('0', {x:origin.x+8,y:origin.y+16},'#81907d');textAt('+X',project(2.85,0),'#7f8d7b',11);textAt('+Y',project(0,2.85),'#7f8d7b',11);
- const t=state.target,r=state.robot;
- // Preview path is shown dashed so it is not mistaken for a measured rollout.
- segment(project(r.x,r.y,.012),project(t.x,t.y,.012),'#6983a487',1.4,[5,6]);
- ring(t.x,t.y,0,.29,blue,1.5);ring(t.x,t.y,0,.37,'#48709b55',1,true);
- const angle=t.yaw*Math.PI/180;segment(project(t.x,t.y,.01),project(t.x+.48*Math.cos(angle),t.y+.48*Math.sin(angle),.01),blue,2);
- const tip=project(t.x+.48*Math.cos(angle),t.y+.48*Math.sin(angle),.01);dot(tip,3,blue);
- segment(project(t.x,t.y),project(t.x,t.y,t.h),'#48709b65',1,[3,4]);dot(project(t.x,t.y,t.h),4,blue);
- ctx.globalAlpha=.52;body(t,true,0);ctx.globalAlpha=1;
- const shadow=project(r.x,r.y);ctx.beginPath();ctx.ellipse(shadow.x,shadow.y+4,state.scale*.28,state.scale*.11,.05,0,Math.PI*2);ctx.fillStyle='#23382e18';ctx.fill();
- body(r,false,state.animation?Math.sin(performance.now()/135)*.8:0);
- const label=project(t.x,t.y,t.h+.81);textAt('TARGET',label,blue,11,'center');textAt(`${t.x.toFixed(1)}, ${t.y.toFixed(1)} m`,{x:label.x,y:label.y+17},'#687d91',11,'center');
- if(state.hover){ring(state.hover.x,state.hover.y,.01,.12,'#48709b88',1);}
+new ResizeObserver(drawFrame).observe(canvas);
+function readTarget(){
+ $('#heading-output').textContent=`${fields.yaw.value}°`;$('#height-output').textContent=`${Number(fields.h.value).toFixed(2)} m`;
+ const command={type:'target',mode,x:Number(fields.x.value),y:Number(fields.y.value),yaw:Number(fields.yaw.value),h:Number(fields.h.value)};
+ if(mode==='wrists')command.hands=['left','right'].map(side=>['x','y','z'].map(axis=>Number($(`#${side}-${axis}`).value)));
+ return command;
 }
-function readTarget(){ const x=Number(fields.x.value),y=Number(fields.y.value); if(Number.isFinite(x)&&Number.isFinite(y)&&fields.x.value!==''&&fields.y.value!=='') state.target={x:Math.max(-2.5,Math.min(2.5,x)),y:Math.max(-2.5,Math.min(2.5,y)),yaw:Number(fields.yaw.value),h:Number(fields.h.value)};$('#heading-output').textContent=`${fields.yaw.value}°`;$('#height-output').textContent=`${Number(fields.h.value).toFixed(2)} m`;draw(); }
-$('#target-form').addEventListener('input',()=>{state.animation=null;readTarget();$('#scene-status').textContent='Target updated · preview when ready';});
-$$('[data-mode]').forEach(button=>button.addEventListener('click',()=>{state.mode=button.dataset.mode;$$('[data-mode]').forEach(b=>{const active=b===button;b.classList.toggle('selected',active);b.setAttribute('aria-pressed',active);});$('#wrist-controls').hidden=state.mode!=='wrists';$('#scene-status').textContent=state.mode==='wrists'?'Pelvis and wrist targets · geometry preview':'Pelvis target · geometry preview';draw();}));
-function pointFromEvent(event){const rect=canvas.getBoundingClientRect();const point=unproject(event.clientX-rect.left,event.clientY-rect.top);return Math.abs(point.x)<=2.5&&Math.abs(point.y)<=2.5?point:null;}
-canvas.addEventListener('pointermove',event=>{state.hover=pointFromEvent(event);draw();});canvas.addEventListener('pointerleave',()=>{state.hover=null;draw();});
-canvas.addEventListener('click',event=>{const point=pointFromEvent(event);if(!point)return;state.animation=null;fields.x.value=(Math.round(point.x*10)/10).toFixed(1);fields.y.value=(Math.round(point.y*10)/10).toFixed(1);readTarget();$('#scene-status').textContent='Destination selected · preview when ready';});
-let raf=0;
-$('#target-form').addEventListener('submit',event=>{event.preventDefault();readTarget();cancelAnimationFrame(raf);const start={...state.robot},target={...state.target};const deltaYaw=((target.yaw-start.yaw+540)%360)-180;const duration=reducedMotion?0:Math.max(1200,Math.hypot(target.x-start.x,target.y-start.y)*900);state.animation={start:performance.now(),duration,from:start,to:target};$('#scene-status').textContent='Illustrative motion · no policy inference';function step(now){if(!state.animation)return;const progress=duration?Math.min((now-state.animation.start)/duration,1):1;const ease=progress*progress*(3-2*progress);state.robot={x:start.x+(target.x-start.x)*ease,y:start.y+(target.y-start.y)*ease,yaw:start.yaw+deltaYaw*ease,h:start.h+(target.h-start.h)*ease};if(progress<1){draw();raf=requestAnimationFrame(step);}else{state.animation=null;state.robot={...target};draw();$('#scene-status').textContent='Preview complete · target geometry only';}}raf=requestAnimationFrame(step);});
-$('#target-form').addEventListener('reset',()=>{cancelAnimationFrame(raf);state.animation=null;state.robot={x:-.9,y:-.7,yaw:0,h:.78};setTimeout(()=>{readTarget();$('#scene-status').textContent='Choose a target on the floor';},0);});
+function send(command){if(ready&&socket?.readyState===WebSocket.OPEN)socket.send(JSON.stringify(command));}
+function connect(command){
+ pending=command;terminalMessage='';status.textContent='Connecting to the GPU…';badge.textContent='Connecting';button.textContent='Connecting…';
+ socket=new WebSocket(endpoint);socket.binaryType='blob';
+ const thisSocket=socket;
+ const timeout=setTimeout(()=>{if(!ready){terminalMessage='GPU service is unavailable. Please try again later.';thisSocket.close();}},15000);
+ socket.onmessage=async event=>{
+  if(thisSocket!==socket)return;
+  if(typeof event.data!=='string'){
+   if(decoding)return;decoding=true;
+   try{const next=await createImageBitmap(event.data);if(thisSocket===socket){lastImage?.close();lastImage=next;lastFrame=performance.now();drawFrame();}else next.close();}finally{decoding=false;}
+   return;
+  }
+  const msg=JSON.parse(event.data);
+  if(msg.type==='ready'){clearTimeout(timeout);ready=true;badge.textContent='LIVE · GPU POLICY';button.textContent='Send target';$('#end-session').hidden=false;status.textContent='Policy connected · waiting for live frames';if(pending)send(pending);pending=null;}
+  if(msg.type==='state'){
+   lastState=msg;
+   $('#live-position').textContent=`${(msg.xy_error*100).toFixed(1)} cm`;
+   $('#live-heading').textContent=`${msg.heading_error.toFixed(1)}°`;
+   $('#live-time').textContent=`${msg.sim_time.toFixed(1)} s`;
+   $('#live-speed').textContent=`${msg.realtime_factor.toFixed(2)}×`;
+   const remaining=msg.time_left;
+   status.textContent=msg.fallen?'Simulation stopped after a fall · reset to try again':`Live simulation · ${msg.active_sessions}/3 sessions · ${remaining}s remaining`;
+   if(document.activeElement!==fields.x&&document.activeElement!==fields.y&&pending?.type==='pick'&&msg.command_id===pending.id){
+    fields.x.value=msg.target.x.toFixed(2);fields.y.value=msg.target.y.toFixed(2);pending=null;
+   }
+  }
+  if(msg.type==='error')status.textContent=msg.message;
+  if(msg.type==='busy'||msg.type==='expired'){terminalMessage=msg.message;status.textContent=msg.message;}
+ };
+ socket.onclose=()=>{if(thisSocket!==socket)return;clearTimeout(timeout);ready=false;button.textContent='Start live session';badge.textContent='SESSION OFFLINE';$('#end-session').hidden=true;status.textContent=terminalMessage||'Disconnected · start a new session to continue';};
+ socket.onerror=()=>{terminalMessage='GPU service is unavailable. Please try again later.';};
+}
+$('#target-form').addEventListener('input',()=>{readTarget();});
+$$('[data-mode]').forEach(b=>b.addEventListener('click',()=>{mode=b.dataset.mode;$$('[data-mode]').forEach(t=>{const selected=t===b;t.classList.toggle('selected',selected);t.setAttribute('aria-pressed',selected);});$('#wrist-controls').hidden=mode!=='wrists';}));
+$('#target-form').addEventListener('submit',event=>{event.preventDefault();const target=readTarget();if(ready)send(target);else if(!socket||socket.readyState>1)connect(target);});
+$('#target-form').addEventListener('reset',()=>{send({type:'reset'});setTimeout(readTarget,0);});
+$('#end-session').addEventListener('click',()=>{terminalMessage='Session ended · start again whenever you like';socket?.close();});
+canvas.addEventListener('click',event=>{
+ if(!ready||!frameRect)return;
+ const r=canvas.getBoundingClientRect(),u=(event.clientX-r.left-frameRect.x)/frameRect.w,v=(event.clientY-r.top-frameRect.y)/frameRect.h;
+ if(u<0||u>1||v<0||v>1)return;pending={type:'pick',id:++commandId,u,v};send(pending);
+});
+setInterval(()=>{if(ready&&lastFrame&&performance.now()-lastFrame>5000){status.textContent='Live stream interrupted · reconnecting may help';badge.textContent='WAITING FOR FRAMES';}else if(ready&&lastFrame)badge.textContent='LIVE · GPU POLICY';},1000);
+window.addEventListener('pagehide',()=>socket?.close());
 // Pause decorative video when it is outside the viewport; preserve user pauses.
 let userPaused=false;$('#hero-pause').addEventListener('click',()=>{userPaused=hero.paused;});
 new IntersectionObserver(entries=>entries.forEach(entry=>{if(!entry.isIntersecting)hero.pause();else if(!reducedMotion&&!userPaused)hero.play().catch(()=>{});}),{threshold:.05}).observe(hero);
